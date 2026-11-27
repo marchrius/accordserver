@@ -1,0 +1,105 @@
+# Set LIVEKIT_NODE_IP to the host's public IPv4 before deployment.
+# Set LIVEKIT_PUBLIC_HOSTNAME to the public hostname for the LiveKit server.
+# See docs/livekit-deployment.md for Docker/Portainer media settings.
+# Docker Compose with PostgreSQL backend
+#
+# Usage:
+#   docker compose -f docker-compose.postgres.yml up -d
+#
+# The server will automatically create the database and run migrations on
+# first startup. The PostgreSQL data is persisted in the postgres_data volume.
+#
+# IMPORTANT: Change POSTGRES_PASSWORD and update DATABASE_URL to match.
+# If your password contains special characters, URL-encode them in DATABASE_URL
+# (e.g. ! = %21, @ = %40, # = %23).
+
+services:
+  accordserver:
+    image: ghcr.io/daccordproject/accordserver:${ACCORDSERVER_VERSION:-latest}
+    networks:
+      - default
+      - internal
+    volumes:
+      - accordserver_data:/app/data
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL connection URL}
+      ACCORD_STORAGE_PATH: ${ACCORD_STORAGE_PATH:-/app/data/cdn}
+      RUST_LOG: ${RUST_LOG:-accordserver=debug,tower_http=debug}
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://livekit:7880}
+      LIVEKIT_EXTERNAL_URL: ${LIVEKIT_EXTERNAL_URL:-wss://livekit.example.com}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set a unique LiveKit API key}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}
+      ACCORD_VOICE_BACKEND: ${ACCORD_VOICE_BACKEND:-livekit}
+      MASTER_SERVER_PUBLIC_URL: ${MASTER_SERVER_PUBLIC_URL:-https://chat.example.com}
+      MASTER_SERVER_NAME: ${MASTER_SERVER_NAME:-Accord Server}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      livekit:
+        condition: service_started
+    labels:
+      caddy: ${MASTER_SERVER_PUBLIC_HOSTNAME:?Set the public hostname for the server}
+      caddy.reverse_proxy: "{{upstreams 39099}}"
+
+  postgres:
+    image: postgres:17
+    networks:
+      - internal
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    environment:
+      POSTGRES_USER: accord
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set a random database password}
+      POSTGRES_DB: accord
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U accord -d accord"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  livekit:
+    image: livekit/livekit-server:${LIVEKIT_VERSION:-latest}
+    networks:
+      - default
+    command:
+      - "--config"
+      - "/etc/livekit.yaml"
+      - "--node-ip"
+      - "${LIVEKIT_NODE_IP:?Set LIVEKIT_NODE_IP to the public IPv4 of this host}"
+      - "--keys"
+      - "${LIVEKIT_API_KEY:?Set a unique LiveKit API key}: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "${LIVEKIT_PORT:-7881}:7881"
+      - "${LIVEKIT_PORT_UDP:-7882}:7882/udp"
+    labels:
+      caddy: ${LIVEKIT_PUBLIC_HOSTNAME:?Set the public hostname for the LiveKit server}
+      caddy.reverse_proxy: "{{upstreams 7880}}"
+
+  caddy:
+    image: lucaslorentz/caddy-docker-proxy:ci-alpine
+    ports:
+      - "${CADDY_PORT:-443}:443"
+      - "${CADDY_PORT_HTTP:-80}:80"
+    environment:
+      - CADDY_INGRESS_NETWORKS=${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    networks:
+      - default
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - caddy_data:/data
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    driver: ${CADDY_NETWORK_DRIVER:-bridge}
+    external: ${CADDY_NETWORK_EXTERNAL:-false}
+  internal:
+    internal: true
+
+volumes:
+  caddy_data:
+  accordserver_data:
+  postgres_data:

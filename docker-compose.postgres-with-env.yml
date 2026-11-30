@@ -1,5 +1,5 @@
 # Optional PostgreSQL backend. Layer it on top of the base stack:
-#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml up -d
+#   docker compose -f docker-compose.with-env.yml -f docker-compose.postgres-with-env.yml up -d
 #
 # The server creates the schema and runs migrations on first startup.
 # PostgreSQL data is persisted in the postgres_data volume.

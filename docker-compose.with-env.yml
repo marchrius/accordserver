@@ -7,9 +7,9 @@
 #   docker-compose.caddy-with-env.yml     bundled Caddy with automatic HTTPS
 #
 # Examples:
-#   docker compose -f docker-compose-with-env.yml up -d
-#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml up -d
-#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml \
+#   docker compose -f docker-compose.with-env.yml up -d
+#   docker compose -f docker-compose.with-env.yml -f docker-compose.postgres-with-env.yml up -d
+#   docker compose -f docker-compose.with-env.yml -f docker-compose.postgres-with-env.yml \
 #     -f docker-compose.caddy-with-env.yml up -d
 #
 # Behind an external proxy (Nginx Proxy Manager, Traefik, ...):

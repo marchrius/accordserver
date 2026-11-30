@@ -1,0 +1,32 @@
+# Optional Caddy reverse proxy with automatic HTTPS.
+# Layer it on top of a base stack:
+#   docker compose -f docker-compose.postgres-with-env.yml -f docker-compose.caddy.yml up -d
+# Skip this file when another proxy (e.g. Nginx Proxy Manager) terminates TLS.
+
+services:
+  accordserver:
+    labels:
+      caddy: ${MASTER_SERVER_PUBLIC_HOSTNAME:?Set the public hostname for the server}
+      caddy.reverse_proxy: "{{upstreams 39099}}"
+
+  livekit:
+    labels:
+      caddy: ${LIVEKIT_PUBLIC_HOSTNAME:?Set the public hostname for the LiveKit server}
+      caddy.reverse_proxy: "{{upstreams 7880}}"
+
+  caddy:
+    image: lucaslorentz/caddy-docker-proxy:ci-alpine
+    ports:
+      - "${CADDY_PORT:-443}:443"
+      - "${CADDY_PORT_HTTP:-80}:80"
+    environment:
+      - CADDY_INGRESS_NETWORKS=${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    networks:
+      - default
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - caddy_data:/data
+    restart: unless-stopped
+
+volumes:
+  caddy_data:

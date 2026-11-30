@@ -1,10 +1,18 @@
 # Set LIVEKIT_NODE_IP to the host's public IPv4 before deployment.
-# Set LIVEKIT_PUBLIC_HOSTNAME to the public hostname for the LiveKit server.
 # See docs/livekit-deployment.md for Docker/Portainer media settings.
-# Docker Compose with PostgreSQL backend
+# Docker Compose with PostgreSQL backend, no bundled reverse proxy.
 #
-# Usage:
-#   docker compose -f docker-compose.postgres.yml up -d
+# Usage behind an external proxy (Nginx Proxy Manager, Traefik, ...):
+#   docker compose -f docker-compose.postgres-with-env.yml up -d
+#   Set ACCORD_BIND_ADDR / LIVEKIT_BIND_ADDR to an address the proxy can reach
+#   (e.g. 0.0.0.0) and proxy, with WebSocket support:
+#     chat host    -> <docker host>:${ACCORD_HTTP_PORT:-39099}
+#     livekit host -> <docker host>:${LIVEKIT_HTTP_PORT:-7880}
+#   Set TRUST_PROXY_HEADERS=true and TRUSTED_PROXY_IPS=<proxy IP> so rate
+#   limits see client IPs; the proxy must overwrite X-Forwarded-For.
+#
+# Usage with the bundled Caddy (automatic HTTPS):
+#   docker compose -f docker-compose.postgres-with-env.yml -f docker-compose.caddy.yml up -d
 #
 # The server will automatically create the database and run migrations on
 # first startup. The PostgreSQL data is persisted in the postgres_data volume.
@@ -32,14 +40,16 @@ services:
       ACCORD_VOICE_BACKEND: ${ACCORD_VOICE_BACKEND:-livekit}
       MASTER_SERVER_PUBLIC_URL: ${MASTER_SERVER_PUBLIC_URL:-https://chat.example.com}
       MASTER_SERVER_NAME: ${MASTER_SERVER_NAME:-Accord Server}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+    ports:
+      - "${ACCORD_BIND_ADDR:-127.0.0.1}:${ACCORD_HTTP_PORT:-39099}:39099"
     depends_on:
       postgres:
         condition: service_healthy
       livekit:
         condition: service_started
-    labels:
-      caddy: ${MASTER_SERVER_PUBLIC_HOSTNAME:?Set the public hostname for the server}
-      caddy.reverse_proxy: "{{upstreams 39099}}"
+    restart: unless-stopped
 
   postgres:
     image: postgres:17
@@ -56,6 +66,7 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
 
   livekit:
     image: livekit/livekit-server:${LIVEKIT_VERSION:-latest}
@@ -71,24 +82,9 @@ services:
     volumes:
       - ./livekit.yaml:/etc/livekit.yaml:ro
     ports:
+      - "${LIVEKIT_BIND_ADDR:-127.0.0.1}:${LIVEKIT_HTTP_PORT:-7880}:7880"
       - "${LIVEKIT_PORT:-7881}:7881"
       - "${LIVEKIT_PORT_UDP:-7882}:7882/udp"
-    labels:
-      caddy: ${LIVEKIT_PUBLIC_HOSTNAME:?Set the public hostname for the LiveKit server}
-      caddy.reverse_proxy: "{{upstreams 7880}}"
-
-  caddy:
-    image: lucaslorentz/caddy-docker-proxy:ci-alpine
-    ports:
-      - "${CADDY_PORT:-443}:443"
-      - "${CADDY_PORT_HTTP:-80}:80"
-    environment:
-      - CADDY_INGRESS_NETWORKS=${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
-    networks:
-      - default
-    volumes:
-      - /var/run/docker.sock:/var/run/docker.sock:ro
-      - caddy_data:/data
     restart: unless-stopped
 
 networks:
@@ -100,6 +96,5 @@ networks:
     internal: true
 
 volumes:
-  caddy_data:
   accordserver_data:
   postgres_data:

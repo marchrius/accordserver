@@ -1,55 +1,22 @@
-# Set LIVEKIT_NODE_IP to the host's public IPv4 before deployment.
-# See docs/livekit-deployment.md for Docker/Portainer media settings.
-# Docker Compose with PostgreSQL backend, no bundled reverse proxy.
+# Optional PostgreSQL backend. Layer it on top of the base stack:
+#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml up -d
 #
-# Usage behind an external proxy (Nginx Proxy Manager, Traefik, ...):
-#   docker compose -f docker-compose.postgres-with-env.yml up -d
-#   Set ACCORD_BIND_ADDR / LIVEKIT_BIND_ADDR to an address the proxy can reach
-#   (e.g. 0.0.0.0) and proxy, with WebSocket support:
-#     chat host    -> <docker host>:${ACCORD_HTTP_PORT:-39099}
-#     livekit host -> <docker host>:${LIVEKIT_HTTP_PORT:-7880}
-#   Set TRUST_PROXY_HEADERS=true and TRUSTED_PROXY_IPS=<proxy IP> so rate
-#   limits see client IPs; the proxy must overwrite X-Forwarded-For.
+# The server creates the schema and runs migrations on first startup.
+# PostgreSQL data is persisted in the postgres_data volume.
 #
-# Usage with the bundled Caddy (automatic HTTPS):
-#   docker compose -f docker-compose.postgres-with-env.yml -f docker-compose.caddy.yml up -d
-#
-# The server will automatically create the database and run migrations on
-# first startup. The PostgreSQL data is persisted in the postgres_data volume.
-#
-# IMPORTANT: Change POSTGRES_PASSWORD and update DATABASE_URL to match.
-# If your password contains special characters, URL-encode them in DATABASE_URL
-# (e.g. ! = %21, @ = %40, # = %23).
+# IMPORTANT: set POSTGRES_PASSWORD and a DATABASE_URL that matches it, e.g.
+#   DATABASE_URL=postgres://accord:<password>@postgres:5432/accord
+# URL-encode special characters in the password (! = %21, @ = %40, # = %23).
 
 services:
   accordserver:
-    image: ghcr.io/daccordproject/accordserver:${ACCORDSERVER_VERSION:-latest}
     networks:
-      - default
       - internal
-    volumes:
-      - accordserver_data:/app/data
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set the PostgreSQL connection URL}
-      ACCORD_STORAGE_PATH: ${ACCORD_STORAGE_PATH:-/app/data/cdn}
-      RUST_LOG: ${RUST_LOG:-accordserver=debug,tower_http=debug}
-      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://livekit:7880}
-      LIVEKIT_EXTERNAL_URL: ${LIVEKIT_EXTERNAL_URL:-wss://livekit.example.com}
-      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set a unique LiveKit API key}
-      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}
-      ACCORD_VOICE_BACKEND: ${ACCORD_VOICE_BACKEND:-livekit}
-      MASTER_SERVER_PUBLIC_URL: ${MASTER_SERVER_PUBLIC_URL:-https://chat.example.com}
-      MASTER_SERVER_NAME: ${MASTER_SERVER_NAME:-Accord Server}
-      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
-    ports:
-      - "${ACCORD_BIND_ADDR:-127.0.0.1}:${ACCORD_HTTP_PORT:-39099}:39099"
     depends_on:
       postgres:
         condition: service_healthy
-      livekit:
-        condition: service_started
-    restart: unless-stopped
 
   postgres:
     image: postgres:17
@@ -68,33 +35,9 @@ services:
       retries: 5
     restart: unless-stopped
 
-  livekit:
-    image: livekit/livekit-server:${LIVEKIT_VERSION:-latest}
-    networks:
-      - default
-    command:
-      - "--config"
-      - "/etc/livekit.yaml"
-      - "--node-ip"
-      - "${LIVEKIT_NODE_IP:?Set LIVEKIT_NODE_IP to the public IPv4 of this host}"
-      - "--keys"
-      - "${LIVEKIT_API_KEY:?Set a unique LiveKit API key}: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}"
-    volumes:
-      - ./livekit.yaml:/etc/livekit.yaml:ro
-    ports:
-      - "${LIVEKIT_BIND_ADDR:-127.0.0.1}:${LIVEKIT_HTTP_PORT:-7880}:7880"
-      - "${LIVEKIT_PORT:-7881}:7881"
-      - "${LIVEKIT_PORT_UDP:-7882}:7882/udp"
-    restart: unless-stopped
-
 networks:
-  default:
-    name: ${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
-    driver: ${CADDY_NETWORK_DRIVER:-bridge}
-    external: ${CADDY_NETWORK_EXTERNAL:-false}
   internal:
     internal: true
 
 volumes:
-  accordserver_data:
   postgres_data:

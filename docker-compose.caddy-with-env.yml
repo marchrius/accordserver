@@ -1,6 +1,7 @@
 # Optional Caddy reverse proxy with automatic HTTPS.
 # Layer it on top of a base stack:
-#   docker compose -f docker-compose.postgres-with-env.yml -f docker-compose.caddy.yml up -d
+#   docker compose -f docker-compose-with-env.yml -f docker-compose.caddy-with-env.yml up -d
+# Add -f docker-compose.postgres-with-env.yml before it for PostgreSQL.
 # Skip this file when another proxy (e.g. Nginx Proxy Manager) terminates TLS.
 
 services:

@@ -1,0 +1,76 @@
+# Accord + LiveKit, SQLite on the accordserver_data volume, no reverse proxy.
+# Set LIVEKIT_NODE_IP to the host's public IPv4 before deployment.
+# See docs/livekit-deployment.md for Docker/Portainer media settings.
+#
+# Optional overlays, layered with extra -f flags:
+#   docker-compose.postgres-with-env.yml  PostgreSQL instead of SQLite
+#   docker-compose.caddy-with-env.yml     bundled Caddy with automatic HTTPS
+#
+# Examples:
+#   docker compose -f docker-compose-with-env.yml up -d
+#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml up -d
+#   docker compose -f docker-compose-with-env.yml -f docker-compose.postgres-with-env.yml \
+#     -f docker-compose.caddy-with-env.yml up -d
+#
+# Behind an external proxy (Nginx Proxy Manager, Traefik, ...):
+#   Set ACCORD_BIND_ADDR / LIVEKIT_BIND_ADDR to an address the proxy can reach
+#   (e.g. 0.0.0.0) and proxy, with WebSocket support:
+#     chat host    -> <docker host>:${ACCORD_HTTP_PORT:-39099}
+#     livekit host -> <docker host>:${LIVEKIT_HTTP_PORT:-7880}
+#   Set TRUST_PROXY_HEADERS=true and TRUSTED_PROXY_IPS=<proxy IP> so rate
+#   limits see client IPs; the proxy must overwrite X-Forwarded-For.
+
+services:
+  accordserver:
+    image: ghcr.io/daccordproject/accordserver:${ACCORDSERVER_VERSION:-latest}
+    networks:
+      - default
+    volumes:
+      - accordserver_data:/app/data
+    environment:
+      DATABASE_URL: ${DATABASE_URL:-sqlite:/app/data/accord.db?mode=rwc}
+      ACCORD_STORAGE_PATH: ${ACCORD_STORAGE_PATH:-/app/data/cdn}
+      RUST_LOG: ${RUST_LOG:-accordserver=debug,tower_http=debug}
+      LIVEKIT_INTERNAL_URL: ${LIVEKIT_INTERNAL_URL:-http://livekit:7880}
+      LIVEKIT_EXTERNAL_URL: ${LIVEKIT_EXTERNAL_URL:-wss://livekit.example.com}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:?Set a unique LiveKit API key}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}
+      ACCORD_VOICE_BACKEND: ${ACCORD_VOICE_BACKEND:-livekit}
+      MASTER_SERVER_PUBLIC_URL: ${MASTER_SERVER_PUBLIC_URL:-https://chat.example.com}
+      MASTER_SERVER_NAME: ${MASTER_SERVER_NAME:-Accord Server}
+      TRUST_PROXY_HEADERS: ${TRUST_PROXY_HEADERS:-false}
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-}
+    ports:
+      - "${ACCORD_BIND_ADDR:-127.0.0.1}:${ACCORD_HTTP_PORT:-39099}:39099"
+    depends_on:
+      livekit:
+        condition: service_started
+    restart: unless-stopped
+
+  livekit:
+    image: livekit/livekit-server:${LIVEKIT_VERSION:-latest}
+    networks:
+      - default
+    command:
+      - "--config"
+      - "/etc/livekit.yaml"
+      - "--node-ip"
+      - "${LIVEKIT_NODE_IP:?Set LIVEKIT_NODE_IP to the public IPv4 of this host}"
+      - "--keys"
+      - "${LIVEKIT_API_KEY:?Set a unique LiveKit API key}: ${LIVEKIT_API_SECRET:?Set a random LiveKit API secret}"
+    volumes:
+      - ./livekit.yaml:/etc/livekit.yaml:ro
+    ports:
+      - "${LIVEKIT_BIND_ADDR:-127.0.0.1}:${LIVEKIT_HTTP_PORT:-7880}:7880"
+      - "${LIVEKIT_PORT:-7881}:7881"
+      - "${LIVEKIT_PORT_UDP:-7882}:7882/udp"
+    restart: unless-stopped
+
+networks:
+  default:
+    name: ${CADDY_NETWORK:-${COMPOSE_PROJECT_NAME}_default}
+    driver: ${CADDY_NETWORK_DRIVER:-bridge}
+    external: ${CADDY_NETWORK_EXTERNAL:-false}
+
+volumes:
+  accordserver_data:
